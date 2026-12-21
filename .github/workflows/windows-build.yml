@@ -1,4 +1,4 @@
-name: Windows build (reproducible)
+name: Windows build (reproducible) - 2.2.3-Subtitle
 
 # Builds veyra_qml_ui.exe and the virtual camera on a clean GitHub-hosted
 # runner. Every dependency is fetched from its upstream source at a pinned
@@ -147,6 +147,7 @@ jobs:
         run: |
           cmake --preset x64-release -B C:\b `
             -DVEYRA_BUILD_QML_UI=ON `
+            -DVEYRA_DISPLAY_VERSION=2.2.3-GameSub-Subtitle `
             -DVEYRA_ENABLE_EXPERIMENTAL_DLSSNR=ON `
             "-DVEYRA_DLSS_SDK_ROOT=$((Resolve-Path third_party_local/nvidia/DLSS_SDK_310.9.16).Path)" `
             -DVEYRA_FFMPEG_ROOT=C:/v/installed/x64-windows `
@@ -163,7 +164,7 @@ jobs:
 
       - name: Stage portable package
         run: |
-          $name = "Veyra-$($env:GITHUB_SHA.Substring(0, 10))-win64-ci-no-gpu-runtimes"
+          $name = "Veyra-2.2.3-Subtitle-$($env:GITHUB_SHA.Substring(0, 10))-win64-no-gpu-runtimes"
           $stage = "C:\out\$name"
           New-Item -ItemType Directory -Force $stage, "$stage\qml", "$stage\licenses" | Out-Null
           Copy-Item C:\b\veyra_qml_ui.exe $stage

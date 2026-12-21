@@ -699,6 +699,7 @@ VPage {
                             }
                         }
                         VRow {
+                            visible: false // 2.2.3-Subtitle: recording HUD not included
                             label: qsTr("录制时包含 GameSub HUD")
                             hint: qsTr("将增强字幕、歌词和 HUD 写入手动录制的 MP4，下次录制时生效")
                             VSwitch {
