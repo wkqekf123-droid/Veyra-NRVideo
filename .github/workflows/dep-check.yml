@@ -1,0 +1,51 @@
+name: Dependency check (2.2.3-Subtitle)
+on:
+  workflow_dispatch:
+  push:
+    branches: ['veyra-2.2.3-subtitle']
+    paths: ['.github/workflows/dep-check.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  deps:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: veyra-windows-ci-no-gpu-runtimes
+          run-id: 50799546168
+          github-token: ${{ github.token }}
+          path: C:\art
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: x64
+      - name: List unresolved imports
+        run: |
+          $zip = Get-ChildItem C:\art -Recurse -Filter *.zip | Select-Object -First 1
+          Expand-Archive $zip.FullName C:\x
+          $stage = (Get-ChildItem C:\x -Recurse -Filter veyra_qml_ui.exe | Select-Object -First 1).DirectoryName
+          Write-Host "stage=$stage"
+          $have = @{}
+          Get-ChildItem $stage -Recurse -File -Include *.dll | ForEach-Object { $have[$_.Name.ToLowerInvariant()] = $_.FullName }
+          $sys = "$env:SystemRoot\System32"
+          $missing = @{}
+          $targets = @(Get-ChildItem $stage -File -Include *.exe,*.dll -Recurse | Where-Object { $_.DirectoryName -eq $stage -or $_.FullName -match '\\(platforms|imageformats|styles|tls|qml)\\' })
+          foreach ($t in $targets) {
+            $deps = (& dumpbin /nologo /dependents $t.FullName) | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim() }
+            foreach ($d in $deps) {
+              $k = $d.ToLowerInvariant()
+              if ($k -like 'api-ms-win-*' -or $k -like 'ext-ms-*') { continue }
+              if ($have.ContainsKey($k) -or (Test-Path (Join-Path $sys $d))) { continue }
+              if (-not $missing.ContainsKey($k)) { $missing[$k] = @() }
+              $missing[$k] += $t.Name
+            }
+          }
+          Write-Host '=== MISSING (not in package, not in System32) ==='
+          foreach ($k in $missing.Keys | Sort-Object) { Write-Host ("MISSING {0}  <- {1}" -f $k, (($missing[$k] | Select-Object -Unique) -join ', ')) }
+          Write-Host '=== runner OpenSSL ==='
+          Get-ChildItem 'C:\Program Files\OpenSSL\bin' -Filter *.dll | ForEach-Object { "{0}  {1}  {2}" -f $_.Name, $_.VersionInfo.FileVersion, (Get-FileHash $_.FullName).Hash } | Write-Host
+          (& dumpbin /nologo /dependents 'C:\Program Files\OpenSSL\bin\libcrypto-3-x64.dll') | Write-Host
