@@ -259,6 +259,7 @@ Window {
         policeStatus: veyra.gameSubPolice.status || null,
         policeEnabled: Number(veyra.preferences.gameSubPoliceEnabled ?? 1) !== 0,
         policeDisplayMode: Number(veyra.preferences.gameSubPoliceDisplayMode ?? 1),
+        policePosition: Number(veyra.preferences.gameSubPolicePosition ?? 0) === 1 ? "bottomRight" : "topLeft",
         timeSeconds: veyra.gameSubPolice.timeSeconds || 0,
         radioEnabled: Number(veyra.preferences.gameSubRadioEnabled ?? 1) !== 0,
         npcEnabled: Number(veyra.preferences.gameSubNpcEnabled ?? 1) !== 0,

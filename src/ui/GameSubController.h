@@ -34,6 +34,8 @@ public:
     QVariantMap music() const;
     QVariantMap police() const;
     QString statusText() const;
+    QString directory() const;
+    QString databaseName() const;
     qint64 workerStartupMs() const;
     bool hasFailed() const;
 

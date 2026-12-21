@@ -726,6 +726,17 @@ QVariantMap GameSubController::police() const {
     return {{"status",impl_->policeState},{"timeSeconds",double(sink::recordingClockUs())/1000000.0}};
 }
 QString GameSubController::statusText() const { return impl_->status; }
+QString GameSubController::directory() const {
+    const auto player = QDir(QCoreApplication::applicationDirPath()).filesystemPath();
+    return QDir::toNativeSeparators(QString::fromStdWString(gameSubRoot(player).wstring()));
+}
+QString GameSubController::databaseName() const {
+    const auto player = QDir(QCoreApplication::applicationDirPath()).filesystemPath();
+    const auto root = gameSubRoot(player);
+    auto file = findGameSubResources(root);
+    if (file.empty()) file = findGameSubDatabase(root, impl_->traditionalChinese);
+    return file.empty() ? QString{} : QString::fromStdWString(file.filename().wstring());
+}
 qint64 GameSubController::workerStartupMs() const { return impl_->startupMs; }
 bool GameSubController::hasFailed() const { return impl_->failed; }
 

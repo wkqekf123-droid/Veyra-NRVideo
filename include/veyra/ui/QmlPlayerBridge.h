@@ -214,6 +214,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(int subtitleBottomInset READ subtitleBottomInset WRITE setSubtitleBottomInset NOTIFY subtitlesChanged)
     Q_PROPERTY(bool gameSubEnabled READ gameSubEnabled WRITE setGameSubEnabled NOTIFY gameSubChanged)
     Q_PROPERTY(QString gameSubStatus READ gameSubStatus NOTIFY gameSubChanged)
+    Q_PROPERTY(QString gameSubDatabaseName READ gameSubDatabaseName NOTIFY gameSubChanged)
     Q_PROPERTY(QVariantMap gameSubCaption READ gameSubCaption NOTIFY gameSubChanged)
     Q_PROPERTY(QVariantMap gameSubMusic READ gameSubMusic NOTIFY gameSubChanged)
     Q_PROPERTY(QVariantMap gameSubPolice READ gameSubPolice NOTIFY gameSubChanged)
@@ -1338,6 +1339,8 @@ public:
     bool gameSubEnabled() const;
     void setGameSubEnabled(bool enabled);
     QString gameSubStatus() const;
+    QString gameSubDatabaseName() const;
+    Q_INVOKABLE bool openGameSubDirectory() const;
     QVariantMap gameSubCaption() const;
     QVariantMap gameSubMusic() const;
     QVariantMap gameSubPolice() const;

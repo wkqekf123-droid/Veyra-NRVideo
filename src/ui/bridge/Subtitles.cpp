@@ -1,3 +1,5 @@
+#include <QUrl>
+#include <QDesktopServices>
 // QML bridge: Subtitles responsibilities.
 #include "../QmlPlayerBridge_p.h"
 #include "../LiveTranslation.h"
@@ -182,6 +184,13 @@ void QmlPlayerBridge::tickSubtitles() {
 
 bool QmlPlayerBridge::gameSubEnabled() const { return gameSub_->enabled(); }
 QString QmlPlayerBridge::gameSubStatus() const { return gameSub_->statusText(); }
+QString QmlPlayerBridge::gameSubDatabaseName() const { return gameSub_->databaseName(); }
+bool QmlPlayerBridge::openGameSubDirectory() const {
+    const QString path = gameSub_->directory();
+    if (path.isEmpty()) return false;
+    QDir().mkpath(path);
+    return QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+}
 QVariantMap QmlPlayerBridge::gameSubCaption() const {
     const auto& s=impl_->snapshot;
     const bool active=gameSubEnabled() && gameSubPlaybackAllowed(s.running,s.image,s.failed,
@@ -237,7 +246,7 @@ void QmlPlayerBridge::setGameSubDisplayMode(int mode) {
     setPreference(QStringLiteral("gameSubDisplayMode"), static_cast<int>(validatedGameSubDisplayMode(mode)));
 }
 
-int QmlPlayerBridge::gameSubNpcMode() const { return impl_->prefInt("gameSubNpcMode", 0) == 1 ? 1 : 0; }
+int QmlPlayerBridge::gameSubNpcMode() const { return impl_->prefInt("gameSubNpcMode", 1) == 1 ? 1 : 0; }
 void QmlPlayerBridge::setGameSubNpcMode(int mode) {
     setPreference(QStringLiteral("gameSubNpcMode"), mode == 1 ? 1 : 0);
 }
