@@ -231,13 +231,96 @@ jobs:
           Write-Host "veyra_qml_ui.exe  $((Get-FileHash "$stage\veyra_qml_ui.exe").Hash.ToLowerInvariant())"
           "STAGE=$stage" >> $env:GITHUB_ENV
 
+      - name: Assemble Veyra-2.2.3-Subtitle portable (official 2.2.3 NVIDIA package + this build)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Official proprietary runtimes, shaders and launcher come from the signed upstream 2.2.3 release;
+          # only the player EXE, QML and Qt/FFmpeg DLLs are replaced by this build.
+          New-Item -ItemType Directory -Force C:\off, C:\offx | Out-Null
+          gh release view v2.2.3 -R Likely7/Veyra-NRVideo --json assets --jq '.assets[] | "\(.name)  \(.size)"' | Write-Host
+          gh release download v2.2.3 -R Likely7/Veyra-NRVideo -D C:\off -p '*NVIDIA*portable*' -p '*SHA256*'
+          Get-ChildItem C:\off | Format-Table Name, Length | Out-String | Write-Host
+          $pkg = Get-ChildItem C:\off -File | Where-Object { $_.Name -match 'NVIDIA' -and $_.Name -match 'portable' -and $_.Extension -in '.zip','.7z' } | Select-Object -First 1
+          if (-not $pkg) { throw 'Official 2.2.3 NVIDIA portable asset not found' }
+          $sums = Get-ChildItem C:\off -File | Where-Object { $_.Name -match 'SHA256' }
+          $hash = (Get-FileHash $pkg.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          $listed = $false
+          foreach ($f in $sums) { if ((Get-Content $f.FullName -Raw).ToLowerInvariant().Contains($hash)) { $listed = $true } }
+          if ($sums -and -not $listed) { throw "Official package hash $hash not in SHA256SUMS" }
+          Write-Host "official package $($pkg.Name) sha256=$hash listed=$listed"
+          & 7z x $pkg.FullName -oC:\offx -y | Out-Null
+          $exe = Get-ChildItem C:\offx -Recurse -Filter veyra_qml_ui.exe | Where-Object { $_.Directory.Name -eq '2.2.3' -and $_.Directory.Parent.Name -eq 'versions' } | Select-Object -First 1
+          if (-not $exe) { throw 'versions\2.2.3\veyra_qml_ui.exe not found in the official package' }
+          $ver = $exe.DirectoryName
+          $root = $exe.Directory.Parent.Parent.FullName
+          $name = 'Veyra-2.2.3-Subtitle-NVIDIA-win64-portable'
+          $out = "C:\final\$name"
+          New-Item -ItemType Directory -Force C:\final | Out-Null
+          Copy-Item $root $out -Recurse
+          $outVer = Join-Path $out 'versions\2.2.3'
+          # Overlay this build (keep official shaders, runtime\, runtime_local\)
+          $PSNativeCommandUseErrorActionPreference = $false
+          robocopy $env:STAGE $outVer /E /XD (Join-Path $env:STAGE 'shaders') /XF CI-BUILD.txt BUILD-INFO.json /NFL /NDL /NJH /NJS /NP | Out-Null
+          if ($LASTEXITCODE -ge 8) { throw "robocopy overlay failed $LASTEXITCODE" }
+          $PSNativeCommandUseErrorActionPreference = $true
+          # The engine shader sources are identical to v2.2.3, so the official .dxil set is kept as-is.
+          # GameSub HUD (2.2.6 design) for GameSub\ui
+          $ui = Join-Path $out 'GameSub\ui'
+          New-Item -ItemType Directory -Force $ui | Out-Null
+          foreach ($f in 'Hud.qml','VideoOverlayLayer.qml','GameSubCaption.qml','PoliceChannelOverlay.qml','RadioLyricsOverlay.qml') { Copy-Item "qml/Veyra/overlay/$f" $ui }
+          Copy-Item 'qml/Veyra/overlay/fonts' $ui -Recurse
+          Copy-Item 'scripts/gamesub/HUD.md' (Join-Path $ui 'README.md')
+          Copy-Item LICENSE $ui
+          # One-time import of the user's local 2.2.6 GameSub runtime and databases (never published)
+          @'
+          @echo off
+          rem Copies the GameSub runtime and subtitle databases from the installed Veyra 2.2.6 into this folder.
+          rem The 2.2.6 installation is only read. This package's own HUD (GameSub\ui) is kept.
+          set "SRC=%LOCALAPPDATA%\Programs\Veyra (NVIDIA)\app\GameSub"
+          if not exist "%SRC%\runtime\python.exe" (
+            echo 2.2.6 GameSub folder not found: %SRC%
+            set /p SRC=Paste the 2.2.6 GameSub folder path: 
+          )
+          if not exist "%SRC%\runtime\python.exe" ( echo GameSub runtime not found. & pause & exit /b 1 )
+          robocopy "%SRC%" "%~dp0GameSub" /E /XD ui .updates __pycache__ logs /R:1 /W:1 /NFL /NDL /NP
+          if errorlevel 8 ( echo Copy failed. & pause & exit /b 1 )
+          echo.
+          echo Done. Subtitle databases found:
+          dir /s /b "%~dp0GameSub\*.sqlite" "%~dp0GameSub\resources.json" 2>nul
+          pause
+          '@ -replace "(?m)^          ", "" | Set-Content -Encoding ascii (Join-Path $out 'Import-GameSub-from-2.2.6.bat')
+          @'
+          Veyra 2.2.3-Subtitle (NVIDIA, portable)
+          - Engine (NR, VFG, pacing, present, HDR, color, GPU priority) and shaders: official 2.2.3, unchanged.
+          - Added: GameSub radio / NPC / police radio subtitles with the 2.2.6 settings UI and HUD.
+          - First run: double-click Import-GameSub-from-2.2.6.bat once (copies your 2.2.6 GameSub runtime and subtitle DB).
+          - Then run Veyra.exe (or versions\2.2.3\veyra_qml_ui.exe).
+          '@ -replace "(?m)^          ", "" | Set-Content -Encoding utf8 (Join-Path $out 'README-2.2.3-Subtitle.txt')
+          Get-ChildItem $out | Format-Table Name | Out-String | Write-Host
+          & 7z a -tzip -mx=5 "C:\final\$name.zip" $out | Out-Null
+          Get-ChildItem C:\final\*.zip | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName).Hash.ToLowerInvariant(), $_.Name } |
+            Set-Content -Encoding utf8 C:\final\SHA256SUMS.txt
+          Get-Content C:\final\SHA256SUMS.txt | Write-Host
+          (Get-Item "C:\final\$name.zip").Length | Write-Host
+
       - name: Microsoft Defender scan
         run: |
           $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
           $PSNativeCommandUseErrorActionPreference = $false
           & $mp -SignatureUpdate | Out-Host
           & $mp -Scan -ScanType 3 -File C:\out -DisableRemediation | Out-Host
+          & $mp -Scan -ScanType 3 -File C:\final -DisableRemediation | Out-Host
           if ($LASTEXITCODE -ne 0) { throw "Defender exit code $LASTEXITCODE" }
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Veyra-2.2.3-Subtitle-NVIDIA-portable
+          retention-days: 3
+          compression-level: 0
+          path: |
+            C:\final\*.zip
+            C:\final\SHA256SUMS.txt
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
