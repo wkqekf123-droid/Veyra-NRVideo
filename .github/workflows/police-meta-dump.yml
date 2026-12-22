@@ -32,7 +32,9 @@ jobs:
           sys.stdout.reconfigure(encoding='utf-8')
           subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'zstandard'], check=True)
           import zstandard
-          for z in glob.glob(r'C:\x\**\police-metadata.sqlite.zst', recursive=True):
+          zs = [os.path.join(r, f) for r, _, fs in os.walk(r'C:\x') for f in fs if f == 'police-metadata.sqlite.zst']
+          print('ZST', zs)
+          for z in zs:
               with open(z, 'rb') as fi, open(r'C:\x\police-metadata.sqlite', 'wb') as fo:
                   zstandard.ZstdDecompressor().copy_stream(fi, fo)
           hits = []
