@@ -28,10 +28,15 @@ jobs:
       - name: Dump police parameter vocabulary
         shell: python
         run: |
-          import sqlite3, json, glob, os, collections, io, sys
+          import sqlite3, json, glob, os, collections, io, sys, subprocess
           sys.stdout.reconfigure(encoding='utf-8')
+          subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'zstandard'], check=True)
+          import zstandard
+          for z in glob.glob(r'C:\x\**\police-metadata.sqlite.zst', recursive=True):
+              with open(z, 'rb') as fi, open(r'C:\x\police-metadata.sqlite', 'wb') as fo:
+                  zstandard.ZstdDecompressor().copy_stream(fi, fo)
           hits = []
-          for p in glob.glob(r'C:\x\**\*.sqlite', recursive=True):
+          for p in glob.glob(r'C:\x\police-metadata.sqlite'):
               try:
                   db = sqlite3.connect('file:' + p + '?mode=ro', uri=True)
                   tabs = {r[0] for r in db.execute("select name from sqlite_master where type='table'")}
