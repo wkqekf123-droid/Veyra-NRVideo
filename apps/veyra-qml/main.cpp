@@ -1428,10 +1428,33 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         QObject::connect(window, &QQuickWindow::frameSwapped, &app, [] { ++mainFrames; }, Qt::DirectConnection);
         if (auto* bar = window->findChild<QQuickWindow*>(QStringLiteral("fullscreenBar")))
             QObject::connect(bar, &QQuickWindow::frameSwapped, &app, [] { ++barFrames; }, Qt::DirectConnection);
+        // GameSub HUD window (transparent surface above the video): presents, render
+        // time on its render thread, and show/hide flips, for the stutter experiments.
+        static std::atomic<int> hudFrames{0}, hudFlips{0};
+        static std::atomic<long long> hudRenderUs{0}, hudRenderMaxUs{0};
+        if (auto* hud = window->findChild<QQuickWindow*>(QStringLiteral("videoOverlayWindow"))) {
+            auto begin = std::make_shared<std::chrono::steady_clock::time_point>();
+            QObject::connect(hud, &QQuickWindow::frameSwapped, &app, [] { ++hudFrames; }, Qt::DirectConnection);
+            QObject::connect(hud, &QQuickWindow::beforeRendering, &app,
+                [begin] { *begin = std::chrono::steady_clock::now(); }, Qt::DirectConnection);
+            QObject::connect(hud, &QQuickWindow::afterRendering, &app, [begin] {
+                const long long us = std::chrono::duration_cast<std::chrono::microseconds>(
+                    std::chrono::steady_clock::now() - *begin).count();
+                hudRenderUs += us;
+                long long prev = hudRenderMaxUs.load();
+                while (us > prev && !hudRenderMaxUs.compare_exchange_weak(prev, us)) {}
+            }, Qt::DirectConnection);
+            QObject::connect(hud, &QWindow::visibleChanged, &app, [](bool) { ++hudFlips; });
+        }
         auto* frameLog = new QTimer(&app);
         QObject::connect(frameLog, &QTimer::timeout, &app, [] {
             const int m = mainFrames.exchange(0), b = barFrames.exchange(0);
             if (m || b) veyra::log::info("qml-frames", std::format("ui presents per 10 s: main={} controlBar={}", m, b));
+            const int h = hudFrames.exchange(0), f = hudFlips.exchange(0);
+            const long long total = hudRenderUs.exchange(0), peak = hudRenderMaxUs.exchange(0);
+            if (h || f) veyra::log::info("gamesub-diag", std::format(
+                "hud window per 10 s: presents={} showHideFlips={} renderAvgMs={:.2f} renderMaxMs={:.2f}",
+                h, f, h ? double(total) / h / 1000.0 : 0.0, double(peak) / 1000.0));
         });
         frameLog->start(10000);
     }

@@ -59594,6 +59594,30 @@
    "pt-BR": "Pronto · %1",
    "ru": "Готово · %1",
    "tr": "Hazır · %1"
+  },
+  {
+   "zh": "字幕 HUD 仅在变化时重绘",
+   "src": "qml/SettingsPage.qml",
+   "en": "Redraw subtitle HUD only on change",
+   "ko": "자막 HUD 변경 시에만 다시 그리기"
+  },
+  {
+   "zh": "增强字幕：内容真正变化时才更新 HUD（测试用）",
+   "src": "qml/SettingsPage.qml",
+   "en": "Enhanced subtitles: update the HUD only when its content changes (test)",
+   "ko": "자막 강화: 내용이 실제로 바뀔 때만 HUD 갱신 (테스트용)"
+  },
+  {
+   "zh": "字幕透明窗口常驻",
+   "src": "qml/SettingsPage.qml",
+   "en": "Keep the transparent subtitle window shown",
+   "ko": "투명 자막 창 상시 유지"
+  },
+  {
+   "zh": "增强字幕开启期间不反复显示/隐藏字幕窗口（测试用）",
+   "src": "qml/SettingsPage.qml",
+   "en": "Do not show/hide the subtitle window repeatedly while enhanced subtitles are on (test)",
+   "ko": "자막 강화 중 자막 창을 띄웠다 숨겼다 하지 않음 (테스트용)"
   }
  ]
 }

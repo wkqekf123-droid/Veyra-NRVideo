@@ -19,6 +19,7 @@ public:
     ~GameSubController() override;
 
     void setEnabled(bool enabled);
+    void setPoliceClockMs(int ms);
     void setTraditionalChinese(bool traditionalChinese);
     void setOffsetMs(int offsetMs);
     void setNpcMode(int mode);

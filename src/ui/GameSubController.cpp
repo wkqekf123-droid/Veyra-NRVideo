@@ -416,7 +416,7 @@ struct GameSubController::Impl {
     }
 
     void tick() {
-        if (!policeState.isEmpty() && clock.elapsed() - policeClockMs >= 250) {
+        if (!policeState.isEmpty() && clock.elapsed() - policeClockMs >= policeClockIntervalMs) {
             policeClockMs = clock.elapsed();
             emit q.changed(); // Fact ages share the audio playout clock; silence preserves reports.
         }
@@ -678,6 +678,7 @@ struct GameSubController::Impl {
     QVariantMap musicState;
     QVariantMap policeState;
     qint64 policeClockMs = 0;
+    int policeClockIntervalMs = 250;
     GameSubSource captionKind = GameSubSource::Unknown;
     bool enabled = false, active = false, ready = false, stopping = false, failed = false;
     bool traditionalChinese = false;
@@ -706,6 +707,7 @@ struct GameSubController::Impl {
 GameSubController::GameSubController(QObject* parent) : QObject(parent), impl_(std::make_unique<Impl>(*this)) {}
 GameSubController::~GameSubController() = default;
 void GameSubController::setEnabled(bool enabled) { impl_->setEnabled(enabled); }
+void GameSubController::setPoliceClockMs(int ms) { impl_->policeClockIntervalMs = ms < 100 ? 100 : ms; }
 void GameSubController::setTraditionalChinese(bool value) { impl_->setTraditionalChinese(value); }
 void GameSubController::setOffsetMs(int offsetMs) { impl_->setOffsetMs(offsetMs); }
 void GameSubController::setNpcMode(int mode) { impl_->setNpcMode(mode); }

@@ -271,6 +271,100 @@ Window {
         position: ["belowOfficial","top","aboveOfficial"][Number(veyra.preferences.gameSubPosition ?? 0)],
         reducedMotion: veyra.reducedMotion
     })
+    // ---- GameSub HUD stutter experiments (Settings → two independent switches) ----
+    // 1. gameSubHudDirtyOnly: hand the HUD a new state object only when something it
+    //    draws actually changed (song playhead is reduced to which cues have ended).
+    // 2. gameSubOverlayPersistent: keep the transparent HUD window shown while GameSub
+    //    is on, instead of showing/hiding it whenever a caption appears or ends.
+    readonly property bool gameSubHudDirtyOnly: veyra.preferences.gameSubHudDirtyOnly === true
+    readonly property bool gameSubOverlayPersistent: veyra.preferences.gameSubOverlayPersistent === true
+    readonly property var gameSubRawHud: Object.assign({},root.gameSubHudState,{
+        layout: videoOverlayWindow.layoutData,
+        bottomInset: veyra.subtitleBottomInset
+    })
+    property var gameSubPublishedHud: ({})
+    property string gameSubPublishedSig: ""
+    property var gameSubDiag: ({raw:0, published:0, signals:0, lateMaxMs:0, lastTick:0,
+        audioId:"", cue:-2, radio:false})
+    function rectSig(r) { return r ? [r.x,r.y,r.width,r.height].join(",") : "" }
+    function gameSubHudSig(h) {
+        const m = h.music
+        let music = null
+        if (m && m.audioId) {
+            const at = Number(m.positionSeconds)
+            music = {a:m.audioId, t:m.title, r:m.artist, i:m.instrumental, c:m.currentIndex, v:m.visible,
+                q:(m.cues || []).map(c => [c.index,c.startSeconds,c.endSeconds,c.original,c.translation,
+                    Number.isFinite(at) && at >= Number(c.endSeconds)])}
+        }
+        const l = h.layout || {}
+        const rest = Object.assign({}, h, {music:null, layout:null})
+        return JSON.stringify([rest, music, rectSig(l.videoRect), rectSig(l.captionRect), l.fontPx])
+    }
+    function publishGameSubHud() {
+        const h = root.gameSubRawHud
+        const sig = root.gameSubHudSig(h)
+        if (sig === root.gameSubPublishedSig) return
+        root.gameSubPublishedSig = sig
+        root.gameSubDiag.published++
+        root.gameSubPublishedHud = h
+    }
+    onGameSubRawHudChanged: {
+        gameSubDiag.raw++
+        if (gameSubHudDirtyOnly) Qt.callLater(publishGameSubHud)
+        gameSubTrackEvents()
+    }
+    onGameSubHudDirtyOnlyChanged: { gameSubPublishedSig = ""; publishGameSubHud() }
+    Timer { interval: 0; running: true; onTriggered: root.publishGameSubHud() }
+    function gameSubDiagEvent(text) {
+        if (veyra.gameSubEnabled) veyra.logUi("gamesub-diag", text)
+    }
+    // Song / radio caption lifecycle, for lining up with capture-rate repeatsHeld
+    // and display-latency in the same log. Ids and indices only, never text.
+    function gameSubTrackEvents() {
+        const d = gameSubDiag
+        const m = veyra.gameSubMusic
+        const id = m && m.visible !== false ? String(m.audioId || "") : ""
+        const cue = id ? Number(m.currentIndex === undefined ? -1 : m.currentIndex) : -2
+        if (id !== d.audioId) {
+            if (d.audioId) gameSubDiagEvent("lyrics-end audio=" + d.audioId)
+            if (id) gameSubDiagEvent("lyrics-start audio=" + id + " cue=" + cue)
+            d.audioId = id; d.cue = cue
+        } else if (id && cue !== d.cue) {
+            gameSubDiagEvent("lyrics-cue audio=" + id + " cue=" + cue)
+            d.cue = cue
+        }
+        const c = veyra.gameSubCaption
+        const radio = !!c && c.visible !== false
+            && (String(c.original || "").trim().length > 0 || String(c.translation || "").trim().length > 0)
+        if (radio !== d.radio) {
+            gameSubDiagEvent("caption-" + (radio ? "show" : "hide") + (c && c.source ? " source=" + c.source : ""))
+            d.radio = radio
+        }
+    }
+    Connections {
+        target: veyra
+        function onGameSubChanged() { root.gameSubDiag.signals++ }
+    }
+    Timer {
+        // GUI-thread lateness probe and 10 s summary; runs only while GameSub is on.
+        interval: 50; repeat: true; running: veyra.gameSubEnabled
+        property int ticks: 0
+        onTriggered: {
+            const d = root.gameSubDiag
+            const now = Date.now()
+            if (d.lastTick > 0) d.lateMaxMs = Math.max(d.lateMaxMs, now - d.lastTick - interval)
+            d.lastTick = now
+            if (++ticks < 200) return
+            ticks = 0
+            veyra.logUi("gamesub-diag", "per 10 s: gameSubSignals=" + d.signals + " hudChanges=" + d.raw
+                + " hudPublishes=" + (root.gameSubHudDirtyOnly ? d.published : d.raw)
+                + " guiLateMaxMs=" + d.lateMaxMs + " overlayVisible=" + videoOverlayWindow.visible
+                + " dirtyOnly=" + root.gameSubHudDirtyOnly + " persistent=" + root.gameSubOverlayPersistent
+                + " reducedMotion=" + veyra.reducedMotion)
+            d.signals = 0; d.raw = 0; d.published = 0; d.lateMaxMs = 0
+        }
+        onRunningChanged: { root.gameSubDiag.lastTick = 0; ticks = 0 }
+    }
     readonly property var gameSubRecordingState: veyra.recordingState?.includeGameSubHud === true ? gameSubHudState : null
     onGameSubRecordingStateChanged: if (gameSubRecordingState) veyra.updateRecordingHud(gameSubRecordingState)
 
@@ -293,7 +387,9 @@ Window {
         visible: root.visible && root.visibility !== Window.Minimized && overlayHasClip
             && root.shownPage === root.page && veyra.hasSource
             && ["min","pro","node"].indexOf(root.page) >= 0
-            && !root.onboardingActive && overlays.hasContent
+            && !root.onboardingActive
+            && (overlays.hasContent || (root.gameSubOverlayPersistent && veyra.gameSubEnabled))
+        onVisibleChanged: root.gameSubDiagEvent("overlay-window " + (visible ? "shown" : "hidden"))
         function updateLayout() {
             layoutData=veyra.videoOverlayLayout(width,height,pixelRatio)
         }
@@ -314,10 +410,7 @@ Window {
             anchors.fill: parent
             active: veyra.gameSubEnabled
             source: veyra.gameSubHudSource
-            hudState: Object.assign({},root.gameSubHudState,{
-                layout: videoOverlayWindow.layoutData,
-                bottomInset: veyra.subtitleBottomInset
-            })
+            hudState: root.gameSubHudDirtyOnly ? root.gameSubPublishedHud : root.gameSubRawHud
             onLoadFailed: message => {
                 veyra.gameSubEnabled = false
                 veyra.logUi("gamesub-hud", message)

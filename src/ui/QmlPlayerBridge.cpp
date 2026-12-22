@@ -69,7 +69,12 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     liveTranslation_ = new LiveTranslation(QString::fromStdWString(impl_->dataDir.wstring()), this);
     gameSub_ = new GameSubController(this);
     connect(gameSub_, &GameSubController::changed, this, [this] {
-        drawSubtitleOverlay();
+        // Experiment 1 (gameSubHudDirtyOnly): GameSub captions are drawn only by the
+        // Qt Quick HUD, so the legacy layered child needs no redraw for GameSub changes,
+        // and the police fact clock ticks once a second instead of four times.
+        const bool dirtyOnly = impl_->prefBool("gameSubHudDirtyOnly", false);
+        gameSub_->setPoliceClockMs(dirtyOnly ? 1000 : 250);
+        if (!dirtyOnly) drawSubtitleOverlay();
         emit gameSubChanged();
     });
     connect(this,&QmlPlayerBridge::mediaOpenRequested,this,[this]{

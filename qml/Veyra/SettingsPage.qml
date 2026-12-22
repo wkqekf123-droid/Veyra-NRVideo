@@ -295,6 +295,24 @@ VPage {
                             }
                         }
                         VRow {
+                            label: qsTr("字幕 HUD 仅在变化时重绘")
+                            hint: qsTr("增强字幕：内容真正变化时才更新 HUD（测试用）")
+                            VSwitch {
+                                objectName: "set-gamesub-dirty-only"
+                                checked: veyra.preferences.gameSubHudDirtyOnly === true
+                                onToggled: checked => veyra.setPreference("gameSubHudDirtyOnly", checked)
+                            }
+                        }
+                        VRow {
+                            label: qsTr("字幕透明窗口常驻")
+                            hint: qsTr("增强字幕开启期间不反复显示/隐藏字幕窗口（测试用）")
+                            VSwitch {
+                                objectName: "set-gamesub-overlay-persistent"
+                                checked: veyra.preferences.gameSubOverlayPersistent === true
+                                onToggled: checked => veyra.setPreference("gameSubOverlayPersistent", checked)
+                            }
+                        }
+                        VRow {
                             label: qsTr("滑块键盘微调")
                             hint: qsTr("点一下滑块后用 ← → 调整，每次的幅度；Esc 或单击画面交还方向键给快进快退")
                             VSeg {
