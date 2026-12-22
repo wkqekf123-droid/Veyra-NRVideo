@@ -1,0 +1,65 @@
+name: Police metadata vocabulary dump (2.2.3-Subtitle)
+on:
+  workflow_dispatch:
+  push:
+    branches: ['veyra-2.2.3-subtitle']
+    paths: ['.github/workflows/police-meta-dump.yml']
+permissions:
+  contents: read
+jobs:
+  dump:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Download official 2.2.6 package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view v2.2.6 -R Likely7/Veyra-NRVideo --json assets --jq '.assets[] | "\(.name)  \(.size)"' | Write-Host
+          New-Item -ItemType Directory -Force C:\r, C:\x | Out-Null
+          gh release download v2.2.6 -R Likely7/Veyra-NRVideo -D C:\r -p '*NVIDIA*portable*'
+          Get-ChildItem C:\r | Format-Table Name, Length | Out-String | Write-Host
+          $pkg = Get-ChildItem C:\r -File | Select-Object -First 1
+          & 7z x $pkg.FullName -oC:\x -y | Out-Null
+          Get-ChildItem C:\x -Recurse -Include *.sqlite,*.db,resources.json,*.7z,*.zst,*.zip,prepare-needed.txt -File |
+            ForEach-Object { "{0}  {1}" -f $_.FullName, $_.Length } | Write-Host
+      - name: Dump police parameter vocabulary
+        shell: python
+        run: |
+          import sqlite3, json, glob, os, collections, io, sys
+          sys.stdout.reconfigure(encoding='utf-8')
+          hits = []
+          for p in glob.glob(r'C:\x\**\*.sqlite', recursive=True):
+              try:
+                  db = sqlite3.connect('file:' + p + '?mode=ro', uri=True)
+                  tabs = {r[0] for r in db.execute("select name from sqlite_master where type='table'")}
+                  print('DB', p, os.path.getsize(p), sorted(tabs))
+                  if 'audio_metadata' in tabs: hits.append((p, db))
+              except Exception as e:
+                  print('ERR', p, e)
+          seen = collections.Counter()
+          other = collections.Counter()
+          def walk(v):
+              if isinstance(v, dict):
+                  if 'slot_name' in v and ('value_en' in v or 'value_zh' in v):
+                      seen[(v.get('slot_name',''), v.get('value_en',''), v.get('value_zh',''))] += 1
+                  for k, c in v.items():
+                      if k in ('meaning_zh','label_zh','description_zh','place_zh','name_zh') and isinstance(c, str):
+                          other[(k, c)] += 1
+                      walk(c)
+              elif isinstance(v, list):
+                  for c in v: walk(c)
+          for p, db in hits:
+              for (m,) in db.execute('select metadata_json from audio_metadata'):
+                  walk(json.loads(m))
+              if db.execute("select 1 from sqlite_master where name='official_parameter_translations'").fetchone():
+                  for row in db.execute('select slot_name,value_en,value_zh,method from official_parameter_translations'):
+                      print('OFFICIAL\t' + '\t'.join(str(x) for x in row))
+          print('=== SLOTS', len(seen))
+          for (s, en, zh), n in sorted(seen.items()):
+              print('SLOT\t%s\t%s\t%s\t%d' % (s, en, zh, n))
+          print('=== OTHER', len(other))
+          for (k, v), n in sorted(other.items(), key=lambda x: -x[1])[:400]:
+              print('OTHER\t%s\t%s\t%d' % (k, v.replace('\n',' '), n))
