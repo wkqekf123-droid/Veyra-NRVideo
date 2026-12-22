@@ -4,6 +4,7 @@
 // mode, role, ...) stay unchanged, so matching logic and the subtitle databases are untouched.
 // Active when the Veyra interface language is Korean (Qt.uiLanguage === "ko").
 .pragma library
+.import "HudKoData.js" as D
 
 var table = {
     // caption prefixes
@@ -61,9 +62,19 @@ var table = {
     "暂定": "잠정", "可能：": "가능성: ", "可能": "가능성 ", "疑似": "의심 "
 }
 
-// Longest first so that composed runtime labels translate whole words before their parts.
-var keys = Object.keys(table).sort(function(a, b) { return b.length - a.length })
+// Runtime labels first, then the police metadata vocabulary (places, vehicles, clothing, crimes ...).
+var merged = (function() {
+    var m = {}
+    for (var a in D.data) m[a] = D.data[a]
+    for (var b in table) m[b] = table[b]
+    return m
+})()
+// Longest first so that composed labels translate whole names before their parts.
+// Single characters are only translated as an exact match.
+var keys = Object.keys(merged).filter(function(k) { return k.length > 1 })
+                              .sort(function(a, b) { return b.length - a.length })
 var han = /[\u3400-\u9fff]/
+var memo = {}
 
 function active() {
     return String(Qt.uiLanguage || "").toLowerCase().indexOf("ko") === 0
@@ -72,13 +83,16 @@ function active() {
 function t(value) {
     var s = value === undefined || value === null ? "" : String(value)
     if (!s || !active() || !han.test(s)) return s
-    if (table[s] !== undefined) return table[s]
+    if (merged[s] !== undefined) return merged[s]
+    if (memo[s] !== undefined) return memo[s]
     var out = s
-    for (var i = 0; i < keys.length; ++i) {
+    for (var i = 0; i < keys.length && han.test(out); ++i) {
         var k = keys[i]
-        if (out.indexOf(k) >= 0) out = out.split(k).join(table[k])
+        if (out.indexOf(k) >= 0) out = out.split(k).join(merged[k])
     }
-    return out.replace(/\s{2,}/g, " ").trim()
+    out = out.replace(/\s{2,}/g, " ").trim()
+    memo[s] = out
+    return out
 }
 
 // Keys the HUD compares or uses as identities: never translated.
