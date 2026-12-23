@@ -5908,6 +5908,10 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                     // memory gets slower in every pass at once (field log 2026-10-01).
                     uint64_t vramBudget=0,vramUsage=0;ctx.videoMemoryInfo(vramBudget,vramUsage);watchVram(vramUsage,vramBudget);
                     veyra::log::info("frame-rate",std::format("revision={} gpuCompletedFps={:.2f} completedReal={} capture60To30={} rateSkipped={} presentSubmitFps={:.2f} windowMs=1000 vramMiB={} budgetMiB={} (not scanout FPS)",options.settings.revision,rates.fps,rates.processedCompleted,rates.captureHalfRate,rates.captureRateSkipped,rates.submissionFps.value_or(0),vramUsage>>20,vramBudget>>20));
+                    {// Present-pace lows over the last 10 s (RTSS/PresentMon style, Present start to start); log only.
+                        const auto lows=frameFlow->presentLows(host100ns());
+                        veyra::log::info("frame-lows",std::format("revision={} low1Fps={:.2f} low01Fps={:.2f} worstIntervalMs={:.2f} samples={} windowMs=10000 (present calls, not scanout; -1 = under 100 samples)",
+                            options.settings.revision,lows.low1.value_or(-1),lows.low01.value_or(-1),lows.worstMs,lows.samples));}
                     if(isCapture&&dedupContent(options.settings.content)&&!legacyCadence){
                         const auto& st=contentDedup.stats();
                         veyra::log::info("content-dedup",std::format("revision={} mode={} observed={} kept={} repeats={} overlays={} held={} blind={} regular={} irregular={} contentFps={:.2f} maxShiftMs={:.2f} repeatMaxDiff={} repeatMaxOver={} newMinOver={} band={} (per second; a repeat has at most about 5 per million components of the whole picture beyond the band of the last new one, dropped before GPU work; overlays = off-beat small changes folded into the next game frame while FG is on; kept frames carry content timestamps)",

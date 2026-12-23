@@ -65,6 +65,7 @@ public:
 private:
     void shutdown();
     bool rotateLocked(const char* reason);
+    bool reopenLocked(uint64_t tick);
     void writeSink(LogLevel level, const std::string& line);
     void flushSink();
     void writerLoop();
@@ -86,6 +87,11 @@ private:
     size_t bufferedLogBytes_=0;
     std::wstring path_;
     uint64_t fileBytes_=0,rotateAtOpen_=0,rotateWhileRunning_=0,nextRotation_=0;
+    // A rotation whose fresh file could not be opened (a sync client or scanner
+    // holding the name for a moment) retries from the writer without sleeping;
+    // lines meanwhile wait in a bounded buffer instead of ending the session's log.
+    bool reopenPending_=false,reopenFallback_=false;uint64_t reopenAtTick_=0,outageLost_=0;
+    unsigned reopenFailures_=0;unsigned long lastOpenError_=0;std::string outage_;
     diagnostics::DiagnosticHistory diagnostics_;std::string latestProblem_;
 };
 

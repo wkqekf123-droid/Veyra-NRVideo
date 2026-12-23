@@ -32,6 +32,9 @@ public:
     // by that time, as RTSS and PresentMon do; rates count completions at now.
     void presented(bool generated,int64_t now,int64_t paceAt=0){std::lock_guard lock(mutex_);presented_.complete(now);presentPace_.complete(paceAt>0&&paceAt<=now?paceAt:now);(generated?generatedPresented_:realPresented_).complete(now);}
     void xess(uint64_t count,int64_t now){std::lock_guard lock(mutex_);xess_.complete(now,count);}
+    // Copies the window under the lock (as snapshot() reads it) and sorts outside it,
+    // so a Present on another thread never waits for the percentile.
+    FramePaceWindow::Lows presentLows(int64_t now)const{FramePaceWindow copy;{std::lock_guard lock(mutex_);copy=presentPace_;}return copy.lows(now);}
     void snapshot(diagnostics::FrameFlowMetrics& m,int64_t now,bool includePresentPace=true)const{
         std::lock_guard lock(mutex_);m.validGeneratedFps=generated_.rate(now);m.presentSubmitFps=presented_.rate(now);
         m.sourceCompletedFps=source_.rate(now);m.outputCompletedFps=output_.rate(now);m.xessSdkSubmitFps=xess_.rate(now);m.rateWindowReady=now-start_>=10000000;
@@ -143,6 +146,7 @@ public:
         metrics_.lastPresent100ns=now;
         if(!generated&&fgGroup)metrics_.fgPresented=fgGroup;
     }
+    FramePaceWindow::Lows presentLows(int64_t now)const{std::shared_ptr<FrameCompletionRates> r;{std::lock_guard lock(mutex_);r=rates_;}return r->presentLows(now);}
     diagnostics::FrameFlowMetrics snapshot(int64_t now,bool includePresentPace=true)const{
         std::lock_guard lock(mutex_);auto m=metrics_;rates_->snapshot(m,now,includePresentPace);
         if(m.fgPresented&&now-m.fgPresented->present100ns>=10000000)m.fgPresented.reset();

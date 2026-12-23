@@ -284,7 +284,7 @@ Window {
     })
     property var gameSubPublishedHud: ({})
     property string gameSubPublishedSig: ""
-    property var gameSubDiag: ({raw:0, published:0, signals:0, lateMaxMs:0, lastTick:0,
+    property var gameSubDiag: ({raw:0, published:0, signals:0, cues:0,
         audioId:"", cue:-2, radio:false})
     function rectSig(r) { return r ? [r.x,r.y,r.width,r.height].join(",") : "" }
     function gameSubHudSig(h) {
@@ -330,8 +330,7 @@ Window {
             if (id) gameSubDiagEvent("lyrics-start audio=" + id + " cue=" + cue)
             d.audioId = id; d.cue = cue
         } else if (id && cue !== d.cue) {
-            gameSubDiagEvent("lyrics-cue audio=" + id + " cue=" + cue)
-            d.cue = cue
+            d.cue = cue; d.cues++   // counted in the 60 s summary, not one line per lyric line
         }
         const c = veyra.gameSubCaption
         const radio = !!c && c.visible !== false
@@ -346,24 +345,17 @@ Window {
         function onGameSubChanged() { root.gameSubDiag.signals++ }
     }
     Timer {
-        // GUI-thread lateness probe and 10 s summary; runs only while GameSub is on.
-        interval: 50; repeat: true; running: veyra.gameSubEnabled
-        property int ticks: 0
+        // 60 s summary while GameSub is on (was a 50 ms GUI probe + 10 s lines).
+        interval: 60000; repeat: true; running: veyra.gameSubEnabled
         onTriggered: {
             const d = root.gameSubDiag
-            const now = Date.now()
-            if (d.lastTick > 0) d.lateMaxMs = Math.max(d.lateMaxMs, now - d.lastTick - interval)
-            d.lastTick = now
-            if (++ticks < 200) return
-            ticks = 0
-            veyra.logUi("gamesub-diag", "per 10 s: gameSubSignals=" + d.signals + " hudChanges=" + d.raw
-                + " hudPublishes=" + (root.gameSubHudDirtyOnly ? d.published : d.raw)
-                + " guiLateMaxMs=" + d.lateMaxMs + " overlayVisible=" + videoOverlayWindow.visible
-                + " dirtyOnly=" + root.gameSubHudDirtyOnly + " persistent=" + root.gameSubOverlayPersistent
-                + " reducedMotion=" + veyra.reducedMotion)
-            d.signals = 0; d.raw = 0; d.published = 0; d.lateMaxMs = 0
+            if (!d.signals && !d.raw && !d.cues) return
+            veyra.logUi("gamesub-diag", "per 60 s: gameSubSignals=" + d.signals + " hudChanges=" + d.raw
+                + " hudPublishes=" + (root.gameSubHudDirtyOnly ? d.published : d.raw) + " lyricCues=" + d.cues
+                + " overlayVisible=" + videoOverlayWindow.visible
+                + " dirtyOnly=" + root.gameSubHudDirtyOnly + " persistent=" + root.gameSubOverlayPersistent)
+            d.signals = 0; d.raw = 0; d.published = 0; d.cues = 0
         }
-        onRunningChanged: { root.gameSubDiag.lastTick = 0; ticks = 0 }
     }
     readonly property var gameSubRecordingState: veyra.recordingState?.includeGameSubHud === true ? gameSubHudState : null
     onGameSubRecordingStateChanged: if (gameSubRecordingState) veyra.updateRecordingHud(gameSubRecordingState)

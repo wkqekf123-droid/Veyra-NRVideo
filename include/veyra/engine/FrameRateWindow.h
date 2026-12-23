@@ -75,6 +75,21 @@ public:
         if(recent[at]<=0)return {};
         return 10000000.0/double(recent[at]);
     }
+    // Log-only (once per second, not on the present path): the same window's
+    // 99th and 99.9th percentile intervals as frame rates, and the sample count.
+    // With ~600 presents in 10 s at 60 fps the 0.1% low is the slowest one or two.
+    struct Lows {std::optional<double> low1,low01;size_t samples=0;double worstMs=0;};
+    Lows lows(int64_t now)const{
+        Lows out;std::vector<int64_t> recent;recent.reserve(intervals_.size());
+        for(const auto& entry:intervals_)if(entry.first>now-kWindow)recent.push_back(entry.second);
+        out.samples=recent.size();
+        if(recent.empty())return out;
+        out.worstMs=double(*std::max_element(recent.begin(),recent.end()))/10000.0;
+        if(recent.size()<kMinIntervals)return out;
+        auto at=[&](double q){const size_t i=size_t(std::ceil(q*double(recent.size())))-1;std::nth_element(recent.begin(),recent.begin()+std::ptrdiff_t(i),recent.end());return recent[i]>0?std::optional<double>(10000000.0/double(recent[i])):std::nullopt;};
+        out.low01=at(0.999);out.low1=at(0.99);
+        return out;
+    }
     static constexpr int64_t kWindow=100000000,kGap=5000000;
     static constexpr size_t kMinIntervals=100;
 private:

@@ -85,6 +85,17 @@ std::filesystem::path oldLogPath(const std::filesystem::path& path)
 {
     return path.parent_path()/(path.stem().wstring()+L".old"+path.extension().wstring());
 }
+// Keep one more generation: *.old.log moves to *.old2.log before it is replaced,
+// so a long session that rotates (or a restart after one) still leaves the part
+// before it. Best effort; a held *.old.log just gets replaced as before.
+void keepPreviousOld(const std::filesystem::path& path)
+{
+    const auto old=oldLogPath(path);
+    std::error_code ec;
+    if(std::filesystem::exists(old,ec))
+        (void)MoveFileExW(old.c_str(),(path.parent_path()/(path.stem().wstring()+L".old2"+path.extension().wstring())).c_str(),MOVEFILE_REPLACE_EXISTING);
+}
+constexpr size_t kOutageBufferBytes=4u<<20;
 }
 
 bool Logger::openFile(const std::wstring& path, bool append)
@@ -105,14 +116,14 @@ bool Logger::openFile(const std::wstring& path, bool append)
         std::fclose(file_);
         file_ = nullptr;
     }
-    path_=path;
+    path_=path;reopenPending_=reopenFallback_=false;reopenFailures_=0;outage_.clear();outageLost_=0;
     // Field logs reached 129-186 MB by appending every session forever (audit
     // 2026-10-15). A big log from earlier sessions moves aside once at start; a
     // second running instance holds the file, so the rename fails and nothing moves.
     uint64_t movedBytes=0;
     if(append&&rotateAtOpen_){
         const auto size=std::filesystem::file_size(fsPath,ec);
-        if(!ec&&size>=rotateAtOpen_&&MoveFileExW(path.c_str(),oldLogPath(fsPath).c_str(),MOVEFILE_REPLACE_EXISTING))movedBytes=size;
+        if(!ec&&size>=rotateAtOpen_){keepPreviousOld(fsPath);if(MoveFileExW(path.c_str(),oldLogPath(fsPath).c_str(),MOVEFILE_REPLACE_EXISTING))movedBytes=size;}
     }
     // Diagnostics may read a running session without stopping capture. Keep
     // concurrent writers excluded so another instance cannot truncate this log.
@@ -141,10 +152,19 @@ bool Logger::rotateLocked(const char* reason)
     const std::filesystem::path current(path_);
     const uint64_t bytes=fileBytes_;
     std::fflush(file_);std::fclose(file_);file_=nullptr;
+    keepPreviousOld(current);
     const bool moved=MoveFileExW(path_.c_str(),oldLogPath(current).c_str(),MOVEFILE_REPLACE_EXISTING)!=FALSE;
     const DWORD error=moved?0:GetLastError();
     file_=_wfsopen(path_.c_str(),L"ab",_SH_DENYWR);
-    if(file_==nullptr)return false;
+    if(file_==nullptr){
+        // Before: logging ended here for the rest of the session, silently. Now the
+        // writer retries on its next lines (no sleep, no lock held by producers).
+        lastOpenError_=_doserrno;reopenPending_=true;reopenFailures_=1;reopenAtTick_=GetTickCount64()+250;
+        outage_=std::format("{} t={} [WARN ] [log] rotation reason={} moved={} moveError={}; reopening this file failed error={}; retrying\n",
+            timestampUtc(),GetCurrentThreadId(),reason,moved,error,lastOpenError_);
+        nextRotation_=0;
+        return false;
+    }
     std::setvbuf(file_,nullptr,_IOFBF,64*1024);
     std::error_code ec;const auto size=std::filesystem::file_size(current,ec);
     fileBytes_=ec?0:size;nextRotation_=moved?rotateWhileRunning_:fileBytes_+rotateWhileRunning_;
@@ -153,6 +173,35 @@ bool Logger::rotateLocked(const char* reason)
     else std::fprintf(file_,"%s t=%lu [WARN ] [log] rotation refused error=%lu; continuing in this file\n",timestampUtc().c_str(),GetCurrentThreadId(),error);
     std::fflush(file_);bufferedLogBytes_=0;lastFileFlushTick_=GetTickCount64();
     return moved;
+}
+
+// Caller holds sinkMutex_. One open attempt per call, spaced by reopenAtTick_;
+// after four failures the session continues in <name>-<pid>.log beside it.
+bool Logger::reopenLocked(uint64_t tick)
+{
+    if(!reopenPending_||tick<reopenAtTick_)return false;
+    std::filesystem::path target(path_);
+    if(reopenFailures_>=4&&!reopenFallback_){
+        reopenFallback_=true;
+        target=target.parent_path()/(target.stem().wstring()+L"-"+std::to_wstring(GetCurrentProcessId())+target.extension().wstring());
+    }
+    file_=_wfsopen(target.c_str(),L"ab",_SH_DENYWR);
+    if(file_==nullptr){
+        lastOpenError_=_doserrno;++reopenFailures_;
+        reopenAtTick_=tick+(std::min<uint64_t>)(2000,250ull*reopenFailures_);
+        return false;
+    }
+    path_=target.wstring();reopenPending_=false;
+    std::setvbuf(file_,nullptr,_IOFBF,64*1024);
+    std::error_code ec;const auto size=std::filesystem::file_size(target,ec);
+    fileBytes_=ec?0:size;nextRotation_=fileBytes_+rotateWhileRunning_;
+    std::fprintf(file_,"%s t=%lu [WARN ] [log] reopened after rotation: attempts=%u lastError=%lu file=%s bufferedBytes=%llu lostLines=%llu\n",
+        timestampUtc().c_str(),GetCurrentThreadId(),reopenFailures_,lastOpenError_,target.filename().string().c_str(),
+        static_cast<unsigned long long>(outage_.size()),static_cast<unsigned long long>(outageLost_));
+    if(!outage_.empty()){std::fwrite(outage_.data(),1,outage_.size(),file_);fileBytes_+=outage_.size();}
+    outage_.clear();outage_.shrink_to_fit();outageLost_=0;reopenFailures_=0;
+    std::fflush(file_);bufferedLogBytes_=0;lastFileFlushTick_=tick;
+    return true;
 }
 
 void Logger::closeFile()
@@ -241,6 +290,11 @@ void Logger::writeSink(LogLevel level,const std::string& line)
         std::fprintf(stdout, "%s\n", line.c_str());
         std::fflush(stdout);
     }
+    if (file_ == nullptr && reopenPending_ && !reopenLocked(GetTickCount64())) {
+        if (outage_.size() + line.size() + 1 <= kOutageBufferBytes) { outage_ += line; outage_ += '\n'; }
+        else ++outageLost_;
+        return;
+    }
     if (file_ != nullptr) {
         std::fprintf(file_, "%s\n", line.c_str());
         bufferedLogBytes_+=line.size()+1;fileBytes_+=line.size()+1;
@@ -254,6 +308,7 @@ void Logger::writeSink(LogLevel level,const std::string& line)
 
 void Logger::flushSink()
 {
+    if(!file_&&reopenPending_)(void)reopenLocked(GetTickCount64());
     if(file_){std::fflush(file_);bufferedLogBytes_=0;lastFileFlushTick_=GetTickCount64();}
 }
 
