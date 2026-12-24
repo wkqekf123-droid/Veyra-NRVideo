@@ -57,7 +57,8 @@ int main(int argc,char**argv){
   std::printf("producer worst log call = %.1f us; open attempts on failing name = %d in ~6 s; process CPU = %.0f ms over 6 s\n",worstUs,att,cpuMs);
   for(auto& d:fs::directory_iterator(dir)) std::printf("  file %s %llu bytes\n",d.path().filename().string().c_str(),(unsigned long long)fs::file_size(d.path()));
   CHECK(fs::exists(dir/"veyra-qml.old.log"),"rotation moved first part to .old.log");
-  if(mode==1){
+  if(mode==0){ std::printf("baseline (no failure)\n"); }
+  else if(mode==1){
     std::string s=slurp(log);
     CHECK(s.find("[log] reopened after rotation; attempts=")!=std::string::npos,"WARN 'reopened after rotation' written to veyra-qml.log");
     CHECK(s.find("[post] 9")!=std::string::npos,"logging continues after recovery");
