@@ -1,0 +1,21 @@
+name: logfix-rotation-test
+on:
+  push:
+    branches: [logfix-rotation-test]
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Build
+        shell: cmd
+        run: |
+          cl /nologo /std:c++20 /EHsc /O2 /utf-8 /Iinclude /DNOMINMAX /DWIN32_LEAN_AND_MEAN /DUNICODE /D_UNICODE /c src\base\Log.cpp /FIlogtest\hook.h /Folog.obj || exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /utf-8 /Iinclude /DNOMINMAX /DWIN32_LEAN_AND_MEAN /DUNICODE /D_UNICODE /c src\base\PrivateFrameTrace.cpp /Fopft.obj || exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /utf-8 /Iinclude /DNOMINMAX /DWIN32_LEAN_AND_MEAN /DUNICODE /D_UNICODE logtest\test.cpp log.obj pft.obj /Fe:t.exe user32.lib advapi32.lib shell32.lib ole32.lib || exit /b 1
+      - name: Test 1 - reopen fails 3 times then recovers
+        run: .\t.exe 1
+      - name: Test 2 - reopen keeps failing, pid fallback
+        run: .\t.exe 2
