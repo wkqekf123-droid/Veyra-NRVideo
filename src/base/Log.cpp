@@ -173,7 +173,7 @@ void Logger::reopenLocked(uint64_t tick)
     file_=_wfsopen(target.c_str(),L"ab",_SH_DENYWR);
     if(file_==nullptr){
         reopenError_=GetLastError();++reopenFailures_;
-        nextReopenTick_=tick+std::min<uint64_t>(2000,250ull<<std::min(reopenFailures_,3u));
+        nextReopenTick_=tick+std::min<uint64_t>(2000,250ull<<std::min(reopenFailures_-1,3u));
         return;
     }
     std::setvbuf(file_,nullptr,_IOFBF,64*1024);

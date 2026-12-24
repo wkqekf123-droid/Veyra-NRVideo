@@ -15,7 +15,23 @@ jobs:
           cl /nologo /std:c++20 /EHsc /O2 /utf-8 /Iinclude /DNOMINMAX /DWIN32_LEAN_AND_MEAN /DUNICODE /D_UNICODE /c src\base\Log.cpp /FI"%GITHUB_WORKSPACE%\logtest\hook.h" /Folog.obj || exit /b 1
           cl /nologo /std:c++20 /EHsc /O2 /utf-8 /Iinclude /DNOMINMAX /DWIN32_LEAN_AND_MEAN /DUNICODE /D_UNICODE /c src\base\PrivateFrameTrace.cpp /Fopft.obj || exit /b 1
           cl /nologo /std:c++20 /EHsc /O2 /utf-8 /Iinclude /DNOMINMAX /DWIN32_LEAN_AND_MEAN /DUNICODE /D_UNICODE logtest\test.cpp log.obj pft.obj /Fe:t.exe user32.lib advapi32.lib shell32.lib ole32.lib || exit /b 1
+      - name: Build baseline with original Log.cpp (#51114019110)
+        shell: cmd
+        run: |
+          cl /nologo /std:c++20 /EHsc /O2 /utf-8 /Iinclude /DNOMINMAX /DWIN32_LEAN_AND_MEAN /DUNICODE /D_UNICODE /c logtest\Log_original.cpp /FI"%GITHUB_WORKSPACE%\logtest\hook.h" /Folog0.obj || exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /utf-8 /Iinclude /DNOMINMAX /DWIN32_LEAN_AND_MEAN /DUNICODE /D_UNICODE logtest\test.cpp log0.obj pft.obj /Fe:t0.exe user32.lib advapi32.lib shell32.lib ole32.lib || exit /b 1
+      - name: Producer latency, original vs fixed, no failure (3 runs each)
+        shell: cmd
+        run: |
+          for %%i in (1 2 3) do (t0.exe 0 | findstr producer)
+          for %%i in (1 2 3) do (t.exe 0 | findstr producer)
       - name: Test 1 - reopen fails 3 times then recovers
-        run: .\t.exe 1
+        run: |
+          .\t.exe 1
+          .\t.exe 1
+          .\t.exe 1
       - name: Test 2 - reopen keeps failing, pid fallback
-        run: .\t.exe 2
+        run: |
+          .\t.exe 2
+          .\t.exe 2
+          .\t.exe 2
