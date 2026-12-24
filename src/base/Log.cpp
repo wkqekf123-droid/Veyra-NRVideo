@@ -120,6 +120,7 @@ bool Logger::openFile(const std::wstring& path, bool append)
     if (file_ == nullptr) {
         return false;
     }
+    reopenPending_=false;reopenFailures_=0;linesLost_=0;
     std::setvbuf(file_,nullptr,_IOFBF,64*1024);
     bufferedLogBytes_=0;lastFileFlushTick_=GetTickCount64();
     const auto size=append?std::filesystem::file_size(fsPath,ec):0;
