@@ -144,7 +144,11 @@ bool Logger::rotateLocked(const char* reason)
     const bool moved=MoveFileExW(path_.c_str(),oldLogPath(current).c_str(),MOVEFILE_REPLACE_EXISTING)!=FALSE;
     const DWORD error=moved?0:GetLastError();
     file_=_wfsopen(path_.c_str(),L"ab",_SH_DENYWR);
-    if(file_==nullptr)return false;
+    if(file_==nullptr){
+        // Do not stop logging for the rest of the session: retry from the sink.
+        reopenPending_=true;reopenFailures_=1;reopenError_=GetLastError();linesLost_=0;
+        nextReopenTick_=GetTickCount64()+250;return moved;
+    }
     std::setvbuf(file_,nullptr,_IOFBF,64*1024);
     std::error_code ec;const auto size=std::filesystem::file_size(current,ec);
     fileBytes_=ec?0:size;nextRotation_=moved?rotateWhileRunning_:fileBytes_+rotateWhileRunning_;
@@ -153,6 +157,32 @@ bool Logger::rotateLocked(const char* reason)
     else std::fprintf(file_,"%s t=%lu [WARN ] [log] rotation refused error=%lu; continuing in this file\n",timestampUtc().c_str(),GetCurrentThreadId(),error);
     std::fflush(file_);bufferedLogBytes_=0;lastFileFlushTick_=GetTickCount64();
     return moved;
+}
+
+// Caller holds sinkMutex_. One open attempt per call, no waiting; the backoff
+// (250 ms doubling to 2 s) is checked against GetTickCount64. After 4 failed attempts
+// on the normal name, <name>-<pid>.log is tried instead.
+void Logger::reopenLocked(uint64_t tick)
+{
+    if(!reopenPending_||tick<nextReopenTick_)return;
+    std::filesystem::path target(path_);
+    if(reopenFailures_>=4){
+        target.replace_filename(target.stem().wstring()+L"-"+std::to_wstring(GetCurrentProcessId())+target.extension().wstring());
+    }
+    file_=_wfsopen(target.c_str(),L"ab",_SH_DENYWR);
+    if(file_==nullptr){
+        reopenError_=GetLastError();++reopenFailures_;
+        nextReopenTick_=tick+std::min<uint64_t>(2000,250ull<<std::min(reopenFailures_,3u));
+        return;
+    }
+    std::setvbuf(file_,nullptr,_IOFBF,64*1024);
+    std::error_code ec;const auto size=std::filesystem::file_size(target,ec);
+    fileBytes_=ec?0:size;nextRotation_=fileBytes_+rotateWhileRunning_;
+    if(target.wstring()!=path_)path_=target.wstring();
+    std::fprintf(file_,"%s t=%lu [WARN ] [log] reopened after rotation; attempts=%u lastError=%lu linesLost=%llu file=%s\n",timestampUtc().c_str(),
+        GetCurrentThreadId(),reopenFailures_,reopenError_,static_cast<unsigned long long>(linesLost_),target.filename().string().c_str());
+    std::fflush(file_);bufferedLogBytes_=0;lastFileFlushTick_=tick;
+    reopenPending_=false;reopenFailures_=0;linesLost_=0;
 }
 
 void Logger::closeFile()
@@ -241,6 +271,7 @@ void Logger::writeSink(LogLevel level,const std::string& line)
         std::fprintf(stdout, "%s\n", line.c_str());
         std::fflush(stdout);
     }
+    if(file_==nullptr&&reopenPending_){reopenLocked(GetTickCount64());if(file_==nullptr)++linesLost_;}
     if (file_ != nullptr) {
         std::fprintf(file_, "%s\n", line.c_str());
         bufferedLogBytes_+=line.size()+1;fileBytes_+=line.size()+1;
