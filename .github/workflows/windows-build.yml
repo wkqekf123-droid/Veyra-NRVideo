@@ -254,7 +254,7 @@ jobs:
           if (-not $exe) { throw 'versions\2.2.3\veyra_qml_ui.exe not found in the official package' }
           $ver = $exe.DirectoryName
           $root = $exe.Directory.Parent.Parent.FullName
-          $name = 'Veyra-2.2.3-Subtitle-NVIDIA-win64-portable'
+          $name = 'Veyra-2.2.3-Subtitle-Crosshair-NVIDIA-win64-portable'
           $out = "C:\final\$name"
           New-Item -ItemType Directory -Force C:\final | Out-Null
           Copy-Item $root $out -Recurse
@@ -264,11 +264,19 @@ jobs:
           robocopy $env:STAGE $outVer /E /XD (Join-Path $env:STAGE 'shaders') /XF CI-BUILD.txt BUILD-INFO.json /NFL /NDL /NJH /NJS /NP | Out-Null
           if ($LASTEXITCODE -ge 8) { throw "robocopy overlay failed $LASTEXITCODE" }
           $PSNativeCommandUseErrorActionPreference = $true
-          # The engine shader sources are identical to v2.2.3, so the official .dxil set is kept as-is.
+          # The engine shader sources are identical to v2.2.3, so the official .dxil set is kept as-is,
+          # except HudProtectMotion.dxil (crosshair detection threshold in HDR10), built from this commit.
+          $hpm = Join-Path $outVer 'shaders\HudProtectMotion.dxil'
+          "official HudProtectMotion.dxil $((Get-FileHash $hpm).Hash)" | Write-Host
+          Copy-Item (Join-Path $env:STAGE 'shaders\HudProtectMotion.dxil') $hpm -Force
+          "replaced  HudProtectMotion.dxil $((Get-FileHash $hpm).Hash)" | Write-Host
           # GameSub HUD (2.2.6 design) for GameSub\ui
           $ui = Join-Path $out 'GameSub\ui'
           New-Item -ItemType Directory -Force $ui | Out-Null
-          foreach ($f in 'Hud.qml','VideoOverlayLayer.qml','GameSubCaption.qml','PoliceChannelOverlay.qml','RadioLyricsOverlay.qml') { Copy-Item "qml/Veyra/overlay/$f" $ui }
+          foreach ($f in 'Hud.qml','VideoOverlayLayer.qml','GameSubCaption.qml','PoliceChannelOverlay.qml','RadioLyricsOverlay.qml','HudKo.js','HudKoData.js') {
+            Copy-Item "qml/Veyra/overlay/$f" $ui
+            if (-not (Test-Path (Join-Path $ui $f))) { throw "GameSub HUD file missing: $f" }
+          }
           Copy-Item 'qml/Veyra/overlay/fonts' $ui -Recurse
           Copy-Item 'scripts/gamesub/HUD.md' (Join-Path $ui 'README.md')
           Copy-Item LICENSE $ui
@@ -292,7 +300,8 @@ jobs:
           '@ -replace "(?m)^          ", "" | Set-Content -Encoding ascii (Join-Path $out 'Import-GameSub-from-2.2.6.bat')
           @'
           Veyra 2.2.3-Subtitle (NVIDIA, portable)
-          - Engine (NR, VFG, pacing, present, HDR, color, GPU priority) and shaders: official 2.2.3, unchanged.
+          - Engine (NR, VFG, pacing, present, HDR, color, GPU priority) and shaders: official 2.2.3, unchanged,
+            except HudProtectMotion.dxil (HUD protection crosshair detection threshold in HDR10).
           - Added: GameSub radio / NPC / police radio subtitles with the 2.2.6 settings UI and HUD.
           - First run: double-click Import-GameSub-from-2.2.6.bat once (copies your 2.2.6 GameSub runtime and subtitle DB).
           - Then run Veyra.exe (or versions\2.2.3\veyra_qml_ui.exe).
@@ -315,7 +324,7 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: Veyra-2.2.3-Subtitle-NVIDIA-portable
+          name: Veyra-2.2.3-Subtitle-Crosshair-NVIDIA-portable
           retention-days: 3
           compression-level: 0
           path: |
