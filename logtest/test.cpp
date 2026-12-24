@@ -29,12 +29,12 @@ int main(int argc,char**argv){
   fs::path log=dir/"veyra-qml.log";
   auto& L=veyra::Logger::instance();
   L.setConsoleEnabled(false);
-  L.setRotation(0,256*1024);   // rotate at 256 KB instead of 64 MB (same code path)
+  L.setRotation(0,1024*1024);   // rotate at 1 MB instead of 64 MB (same code path)
   CHECK(L.openFile(log.wstring(),true),"openFile");
   CHECK(L.startAsync(),"startAsync");
   std::string pad(200,'x');
   // arm failure just before the size threshold
-  for(int i=0;i<1000;++i) veyra::log::info("pre",std::to_string(i)+" "+pad);
+  for(int i=0;i<4100;++i) veyra::log::info("pre",std::to_string(i)+" "+pad);
   L.flush();
   failMode=mode; failLeft=3;
   // producer: 1000 lines/s for 6 s; measure call latency on this (producer) thread
@@ -42,7 +42,7 @@ int main(int argc,char**argv){
   FILETIME c,e,k0,u0,k1,u1; GetProcessTimes(GetCurrentProcess(),&c,&e,&k0,&u0);
   for(int i=0;i<6000;++i){
     auto a=std::chrono::steady_clock::now();
-    veyra::log::info("run",std::to_string(i)+" "+pad);
+    veyra::log::info("run",std::to_string(i));
     double us=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-a).count();
     if(us>worstUs)worstUs=us;
     std::this_thread::sleep_until(t0+std::chrono::milliseconds(i+1));
@@ -62,10 +62,10 @@ int main(int argc,char**argv){
     CHECK(s.find("[log] reopened after rotation; attempts=")!=std::string::npos,"WARN 'reopened after rotation' written to veyra-qml.log");
     CHECK(s.find("[post] 9")!=std::string::npos,"logging continues after recovery");
     CHECK(s.find("[run] 5999")!=std::string::npos,"last line of the run present");
-    CHECK(att<=6,"open retries throttled (<=6 attempts)");
+    CHECK(att==4,"3 failed + 1 successful reopen attempt (throttled, no busy retry)");
     auto p=s.find("reopened after rotation"); std::printf("  %s\n",s.substr(s.rfind('\n',p)+1,s.find('\n',p)-s.rfind('\n',p)-1).c_str());
     // a second rotation must still work: write enough again
-    for(int i=0;i<1500;++i) veyra::log::info("again",std::to_string(i)+" "+pad);
+    for(int i=0;i<4500;++i) veyra::log::info("again",std::to_string(i)+" "+pad);
     L.flush();
     std::string s2=slurp(log);
     CHECK(s2.find("[log] rotated reason=size")!=std::string::npos,"next rotation after recovery works");
