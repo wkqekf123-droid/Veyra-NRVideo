@@ -119,6 +119,10 @@ bool crossedArms(int2 center,int first) {
     }
     return false;
 }
+// The bright-dot level is 0.58 in sRGB. HDR10 (PQ) compares PQ codes, where
+// the same SDR level (0.296 linear at the BT.2408 203-nit reference white,
+// about 60 nits) is PQ 0.457. Only the HDR10 path changes.
+float brightDotLevel() { return outputMode==2?0.457:0.58; }
 uint compactDot(float4 box,uint prior) {
     const int2 center=int2(hudCenter(box));
     const float3 dotColor=colorAt(currentTex,center);
@@ -126,15 +130,23 @@ uint compactDot(float4 box,uint prior) {
     const float low=min(dotColor.r,min(dotColor.g,dotColor.b));
     // A fresh spatial match is limited to a bright, largely neutral dot.
     // Coloured artwork and reticles use the pairwise stroke evidence.
-    if(high<0.58||high-low>0.27)return 0;
+    if(high<brightDotLevel()||high-low>0.27)return 0;
     const int radius=hudDotProbeRadius();
-    if(!frameContains(center-radius)||!frameContains(center+radius))return 0;
+    if(!frameContains(center-(radius+1))||!frameContains(center+(radius+1)))return 0;
     const int2 directions[8]={int2(1,0),int2(-1,0),int2(0,1),int2(0,-1),
                               int2(1,1),int2(-1,1),int2(1,-1),int2(-1,-1)};
     uint horizontal=0,vertical=0,diagonals=0,interior=0;
     [unroll] for(int i=0;i<8;++i) {
-        const float3 edge=colorAt(currentTex,center+radius*directions[i]);
-        const bool separated=colorError(dotColor,edge)>0.17;
+        // Find the dark outline between the dot and the background: scan a
+        // short ray around the probe radius (diagonal steps scaled by 1/sqrt2)
+        // instead of one sample, which lands on a bright background.
+        const bool diagonal=i>=4;
+        const int first=diagonal?max(1,int(round(float(radius-3)*0.7071))):max(2,radius-3);
+        const int last=diagonal?int(round(float(radius+1)*0.7071)):radius+1;
+        float rim=0;
+        [loop] for(int k=first;k<=last;++k)
+            rim=max(rim,colorError(dotColor,colorAt(currentTex,center+k*directions[i])));
+        const bool separated=rim>0.17;
         horizontal+=uint(i<2&&separated);
         vertical+=uint(i>=2&&i<4&&separated);
         diagonals+=uint(i>=4&&separated);
@@ -166,7 +178,7 @@ uint centredMark(float4 box) {
     const float3 dotColor=colorAt(currentTex,center);
     const float high=max(dotColor.r,max(dotColor.g,dotColor.b));
     const float low=min(dotColor.r,min(dotColor.g,dotColor.b));
-    if(high<0.58&&high-low<0.16)return 0;
+    if(high<brightDotLevel()&&high-low<0.16)return 0;
     if(colorError(dotColor,colorAt(previousTex,center))>0.075)return 0;
     const int2 directions[8]={horizontal,-horizontal,vertical,-vertical,
                               int2(1,1),int2(-1,1),int2(1,-1),int2(-1,-1)};
